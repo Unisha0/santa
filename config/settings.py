@@ -23,12 +23,19 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 # SECURITY WARNING: keep the secret key used in production secret!
 ON_VERCEL = bool(os.environ.get('VERCEL'))
 
+# Things missing online. While any are listed, every page shows them instead of the game
+# (see config/wsgi.py), so nothing runs with a half-finished setup.
+SETUP_PROBLEMS = []
+
 SECRET_KEY = os.environ.get('DJANGO_SECRET_KEY', '')
 if not SECRET_KEY:
     if ON_VERCEL:
         # Sessions are signed with this; a known key would let anyone open anyone's name.
-        raise RuntimeError('Set DJANGO_SECRET_KEY in the Vercel project settings.')
-    SECRET_KEY = 'dev-only-not-for-the-internet'
+        SETUP_PROBLEMS.append('DJANGO_SECRET_KEY is not set (Settings → Environment Variables).')
+        import secrets
+        SECRET_KEY = secrets.token_urlsafe(50)  # throwaway; the game is blocked anyway
+    else:
+        SECRET_KEY = 'dev-only-not-for-the-internet'
 
 # SECURITY WARNING: don't run with debug turned on in production!
 DEBUG = os.environ.get('DJANGO_DEBUG', '0' if ON_VERCEL else '1') == '1'
@@ -90,9 +97,9 @@ DATABASE_URL = os.environ.get('DATABASE_URL') or os.environ.get('POSTGRES_URL')
 if DATABASE_URL:
     import dj_database_url
     DATABASES = {'default': dj_database_url.parse(DATABASE_URL, conn_max_age=0, ssl_require=True)}
-elif ON_VERCEL:
-    raise RuntimeError('Connect a Postgres database (Storage tab) so DATABASE_URL is set.')
 else:
+    if ON_VERCEL:
+        SETUP_PROBLEMS.append('No database: connect Neon Postgres in the Storage tab so DATABASE_URL is set.')
     DATABASES = {
         'default': {
             'ENGINE': 'django.db.backends.sqlite3',

@@ -1,0 +1,77 @@
+{% extends "game/base.html" %}
+{% block content %}
+<h1>Hi {{ person.name }} 👋</h1>
+{% if error %}
+  <p class="notice">{{ error }}</p>
+{% elif spun %}
+  <p class="result">You give a gift to<br><strong>{{ target }}</strong> 🎁</p>
+  <p class="sub" style="margin-top:16px">You have used your one spin. Keep it a secret!</p>
+{% else %}
+  <p class="sub">You get <strong>one spin</strong>. It shows who you give a gift to.</p>
+  <div class="reel"><div class="strip" id="strip"></div></div>
+  <p class="result" id="result" hidden>You give a gift to<br><strong id="target"></strong> 🎁</p>
+  <p class="error" id="spin-error" hidden></p>
+  <button id="spin">Spin 🎰</button>
+  {% csrf_token %}
+{% endif %}
+
+<style>
+  .reel {
+    height: 72px; overflow: hidden; border-radius: 14px; margin: 8px 0 0;
+    background: white; border: 3px solid var(--red); position: relative;
+  }
+  .reel::before, .reel::after {
+    content: ""; position: absolute; left: 0; right: 0; height: 18px; z-index: 1; pointer-events: none;
+  }
+  .reel::before { top: 0; background: linear-gradient(white, transparent); }
+  .reel::after { bottom: 0; background: linear-gradient(transparent, white); }
+  .strip div { height: 72px; line-height: 72px; font-size: 1.35rem; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 0 12px; }
+  .result { font-size: 1.15rem; margin: 20px 0 0; }
+  .result strong { font-size: 1.6rem; color: var(--red); }
+</style>
+<script>
+(() => {
+  const strip = document.getElementById('strip');
+  if (!strip) return;
+  const csrf = document.querySelector('[name=csrfmiddlewaretoken]').value;
+  const button = document.getElementById('spin');
+  const result = document.getElementById('result');
+  const errorBox = document.getElementById('spin-error');
+  const ROW = 72;
+
+  const row = text => { const d = document.createElement('div'); d.textContent = text; return d; };
+  const shuffled = list => list.slice().sort(() => Math.random() - 0.5);
+  strip.replaceChildren(row('🎁 ? 🎁'));
+
+  button.addEventListener('click', async () => {
+    button.disabled = true;
+    errorBox.hidden = true;
+    let data;
+    try {
+      const res = await fetch(location.pathname, { method: 'POST', headers: { 'X-CSRFToken': csrf } });
+      data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Something went wrong.');
+    } catch (e) {
+      errorBox.textContent = e.message || 'Could not reach the game. Try again.';
+      errorBox.hidden = false;
+      button.disabled = false;
+      return;
+    }
+    button.hidden = true;
+    const names = ['🎁 ? 🎁'];
+    // Only people nobody has taken yet; repeat them so the reel still has a long run.
+    const open = data.names.length ? data.names : [data.target];
+    while (names.length < 40) names.push(...shuffled(open));
+    names.push(data.target);
+    strip.replaceChildren(...names.map(row));
+    strip.offsetHeight; // apply the new rows before animating
+    strip.style.transition = 'transform 4.5s cubic-bezier(.12,.75,.2,1)';
+    strip.style.transform = `translateY(-${(names.length - 1) * ROW}px)`;
+    strip.addEventListener('transitionend', () => {
+      document.getElementById('target').textContent = data.target;
+      result.hidden = false;
+    }, { once: true });
+  });
+})();
+</script>
+{% endblock %}

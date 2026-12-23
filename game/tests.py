@@ -1,0 +1,186 @@
+import random
+
+from django.test import TestCase
+from django.urls import reverse
+
+from .draw import draw, make_cycle, put_back, take_out
+from .models import Participant
+
+
+class CycleTests(TestCase):
+    def test_nobody_gets_themselves_and_everyone_is_given_once(self):
+        for seed in range(500):
+            people = list(range(10))
+            pairs = make_cycle(people, random.Random(seed))
+            self.assertEqual(sorted(pairs), people)
+            self.assertEqual(sorted(pairs.values()), people)
+            self.assertTrue(all(g != r for g, r in pairs.items()))
+            self.assertTrue(all(pairs[r] != g for g, r in pairs.items()))
+
+
+class GameTests(TestCase):
+    def join(self, name, email, client=None):
+        client = client or self.client
+        p = Participant.objects.get(name=name)
+        return client.post(reverse('index'), {'name': p.pk, 'email': email})
+
+    def test_seeded_names(self):
+        self.assertEqual(Participant.objects.count(), 11)
+        self.assertEqual(Participant.objects.filter(active=True).count(), 10)
+
+    def test_one_spin_then_only_the_result(self):
+        r = self.join('Manoj Khati Chhetri', 'Manoj@Example.com')
+        self.assertRedirects(r, reverse('spin'))
+        manoj = Participant.objects.get(name='Manoj Khati Chhetri')
+        self.assertEqual(manoj.email, 'manoj@example.com')
+
+        page = self.client.get(reverse('spin'))
+        self.assertFalse(page.context['spun'])
+        self.assertIsNone(page.context['target'])  # not on the page before the spin
+        self.assertContains(page, 'id="spin"')
+
+        first = self.client.post(reverse('spin')).json()['target']
+        self.assertNotEqual(first, manoj.name)
+        manoj.refresh_from_db()
+        spun_at = manoj.spun_at
+        self.assertIsNotNone(spun_at)
+
+        page = self.client.get(reverse('spin'))
+        self.assertTrue(page.context['spun'])
+        self.assertEqual(page.context['target'], first)
+        self.assertNotContains(page, 'id="spin"')
+
+        # Spinning again changes nothing: same person, first spin time kept.
+        self.assertEqual(self.client.post(reverse('spin')).json()['target'], first)
+        manoj.refresh_from_db()
+        self.assertEqual(manoj.spun_at, spun_at)
+        self.assertEqual(Participant.objects.filter(active=True, gives_to__isnull=True).count(), 0)
+
+    def test_redraw_gives_a_new_spin(self):
+        self.join('Saurav Kandel', 'saurav@example.com')
+        self.client.post(reverse('spin'))
+        draw(force=True)
+        self.assertFalse(self.client.get(reverse('spin')).context['spun'])
+
+    def test_other_email_cannot_open_a_claimed_name(self):
+        self.join('Ashri Dahal', 'ashri@example.com')
+        other = self.client_class()
+        r = self.join('Ashri Dahal', 'someone@example.com', other)
+        self.assertEqual(r.status_code, 200)
+        self.assertContains(r, 'already claimed')
+        self.assertRedirects(other.get(reverse('spin')), reverse('index'))
+        # Same email again, from another browser, works.
+        self.assertRedirects(self.join('Ashri Dahal', 'ASHRI@example.com', other), reverse('spin'))
+
+    def test_one_email_one_name(self):
+        self.join('Ashri Dahal', 'ashri@example.com')
+        other = self.client_class()
+        r = self.join('Utsab Pathak', 'ASHRI@example.com', other)
+        self.assertContains(r, 'already used for another name')
+        self.assertEqual(Participant.objects.get(name='Utsab Pathak').email, '')
+
+    def test_browser_stays_on_its_person(self):
+        self.join('Ashri Dahal', 'ashri@example.com')
+        self.assertRedirects(self.client.get(reverse('index')), reverse('spin'))
+        # Posting the form again from the same browser does not switch person.
+        self.join('Utsab Pathak', 'utsab@example.com')
+        self.assertEqual(Participant.objects.get(name='Utsab Pathak').email, '')
+        self.assertEqual(self.client.get(reverse('spin')).context['person'].name, 'Ashri Dahal')
+        self.assertNotContains(self.client.get(reverse('spin')), 'Switch person')
+
+    def test_everyone_receives_exactly_one_gift(self):
+        draw()
+        receivers = list(Participant.objects.filter(active=True).values_list('gives_to', flat=True))
+        self.assertEqual(sorted(receivers), sorted(Participant.objects.filter(active=True).values_list('pk', flat=True)))
+
+    def test_reel_leaves_out_people_already_taken(self):
+        draw()
+        a = Participant.objects.get(name='Ashri Dahal')
+        Participant.objects.filter(pk=a.pk).update(spun_at='2026-12-24T10:00Z')
+        taken = a.gives_to.name
+        self.join('Utsab Pathak', 'utsab@example.com')
+        data = self.client.post(reverse('spin')).json()
+        self.assertNotIn(taken, data['names'])
+        self.assertNotIn('Utsab Pathak', data['names'])
+        self.assertIn(data['target'], data['names'])
+
+    def test_spin_needs_a_name(self):
+        self.assertRedirects(self.client.get(reverse('spin')), reverse('index'))
+
+    def test_draw_happens_once_unless_forced(self):
+        self.assertTrue(draw())
+        pairs = dict(Participant.objects.values_list('pk', 'gives_to'))
+        self.assertFalse(draw())
+        self.assertEqual(dict(Participant.objects.values_list('pk', 'gives_to')), pairs)
+        self.assertTrue(draw(force=True))
+        self.assertEqual(Participant.objects.filter(active=True, gives_to__isnull=True).count(), 0)
+
+    def test_person_added_after_draw_is_told(self):
+        draw()
+        late = Participant.objects.create(name='Late Person')
+        self.join('Late Person', 'late@example.com')
+        r = self.client.get(reverse('spin'))
+        self.assertContains(r, 'draw the names again')
+        self.assertEqual(self.client.post(reverse('spin')).status_code, 409)
+        draw(force=True)
+        late.refresh_from_db()
+        self.assertIsNotNone(late.gives_to)
+
+
+
+class TakeOutTests(TestCase):
+    def setUp(self):
+        Participant.objects.filter(name='Satyam Thakur').update(active=True)
+
+    def assert_one_circle(self):
+        people = {p.pk: p.gives_to_id for p in Participant.objects.filter(active=True)}
+        self.assertTrue(people)
+        start = next(iter(people))
+        seen, cur = set(), start
+        while cur not in seen:
+            seen.add(cur)
+            cur = people[cur]
+        self.assertEqual(seen, set(people))  # one circle through everyone, nobody left out
+        self.assertFalse(Participant.objects.filter(active=False, gives_to__isnull=False).exists())
+
+    def test_take_out_only_changes_their_santa(self):
+        draw()
+        out = Participant.objects.get(name='Satyam Thakur')
+        santa = Participant.objects.get(gives_to=out)
+        before = dict(Participant.objects.values_list('pk', 'gives_to'))
+        Participant.objects.filter(pk=santa.pk).update(spun_at='2026-12-24T10:00Z')
+        self.assertTrue(take_out(out))
+        after = dict(Participant.objects.values_list('pk', 'gives_to'))
+        changed = {pk for pk in before if before[pk] != after[pk]}
+        self.assertEqual(changed, {out.pk, santa.pk})
+        self.assertEqual(after[santa.pk], before[out.pk])
+        self.assertIsNone(Participant.objects.get(pk=santa.pk).spun_at)  # their person changed
+        self.assert_one_circle()
+
+    def test_taken_out_person_is_hidden_everywhere(self):
+        draw()
+        out = Participant.objects.get(name='Satyam Thakur')
+        take_out(out)
+        self.assertNotContains(self.client.get(reverse('index')), 'Satyam Thakur')
+        self.client.post(reverse('index'), {'name': out.pk, 'email': 's@example.com'})
+        self.assertEqual(Participant.objects.get(pk=out.pk).email, '')
+        p = Participant.objects.get(name='Ashri Dahal')
+        self.client.post(reverse('index'), {'name': p.pk, 'email': 'a@example.com'})
+        data = self.client.post(reverse('spin')).json()
+        self.assertNotIn('Satyam Thakur', data['names'])
+        self.assertNotEqual(data['target'], 'Satyam Thakur')
+
+    def test_put_back_joins_the_circle(self):
+        draw()
+        out = Participant.objects.get(name='Satyam Thakur')
+        take_out(out)
+        Participant.objects.filter(active=True).exclude(name='Ashri Dahal').update(spun_at='2026-12-24T10:00Z')
+        self.assertFalse(put_back(out))  # slotted after the one santa who has not spun
+        self.assertEqual(Participant.objects.get(gives_to=out).name, 'Ashri Dahal')
+        self.assert_one_circle()
+
+    def test_take_out_before_any_draw(self):
+        take_out(Participant.objects.get(name='Satyam Thakur'))
+        draw()
+        self.assert_one_circle()
+        self.assertEqual(Participant.objects.filter(gives_to__isnull=False).count(), 10)

@@ -1,0 +1,18 @@
+{% extends "game/base.html" %}
+{% block content %}
+<h1>🎅 Secret Santa</h1>
+<p class="sub">Pick your name, add your email, then spin to see who you give a gift to.</p>
+<form method="post" novalidate>
+  {% csrf_token %}
+  {% for e in form.non_field_errors %}<p class="error">{{ e }}</p>{% endfor %}
+  <label for="{{ form.name.id_for_label }}">{{ form.name.label }}</label>
+  {{ form.name }}
+  {% for e in form.name.errors %}<p class="error">{{ e }}</p>{% endfor %}
+  <label for="{{ form.email.id_for_label }}">{{ form.email.label }}</label>
+  {{ form.email }}
+  {% for e in form.email.errors %}<p class="error">{{ e }}</p>{% endfor %}
+  <button type="submit">Continue 🎁</button>
+</form>
+<p class="sub" style="margin:16px 0 0;font-size:.85rem">The first email used with a name locks it, so only you can open yours.</p>
+<p style="margin:20px 0 0;font-size:.85rem"><a href="{% url 'admin:index' %}" style="color:#6b5a4a">I am the host</a></p>
+{% endblock %}

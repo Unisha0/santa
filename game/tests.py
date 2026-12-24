@@ -3,7 +3,7 @@ import random
 from django.test import TestCase
 from django.urls import reverse
 
-from .draw import draw, make_cycle, put_back, take_out
+from .draw import draw, make_cycle, put_back, remake, take_out
 from .models import Participant
 
 
@@ -238,3 +238,73 @@ class PairsPageTests(TestCase):
     def test_link_on_the_list(self):
         self.client.force_login(self.host)
         self.assertContains(self.client.get('/admin/game/participant/'), 'Show pairs')
+
+
+class RemakeTests(TestCase):
+    def setUp(self):
+        draw()
+        self.p = {p.name: p for p in Participant.objects.all()}
+
+    def check_valid(self):
+        act = {p.pk: p.gives_to_id for p in Participant.objects.filter(active=True)}
+        self.assertTrue(all(act.values()))
+        self.assertEqual(sorted(act.values()), sorted(act))  # everyone receives exactly once
+        self.assertFalse(any(g == r for g, r in act.items()))
+        self.assertFalse(Participant.objects.filter(active=False, gives_to__isnull=False).exists())
+        return act
+
+    def test_keeps_spun_and_fixed_pair(self):
+        ashri = Participant.objects.get(name='Ashri Dahal')
+        kept = ashri.gives_to_id
+        Participant.objects.filter(pk=ashri.pk).update(spun_at='2026-12-24T10:00Z')
+        unisha, peshal = self.p['Unisha Chaulagain'], self.p['Peshal Kumar Bastola']
+        if kept == peshal.pk:  # make the test about keeping, not a clash
+            Participant.objects.filter(pk=ashri.pk).update(spun_at=None)
+            kept = None
+        respin = remake({unisha: peshal})
+        act = self.check_valid()
+        self.assertEqual(act[unisha.pk], peshal.pk)
+        if kept:
+            self.assertEqual(act[ashri.pk], kept)
+            self.assertEqual(respin, [])
+
+    def test_clash_with_fixed_pair_gives_a_new_spin(self):
+        peshal = self.p['Peshal Kumar Bastola']
+        santa = Participant.objects.get(gives_to=peshal)
+        unisha = self.p['Unisha Chaulagain']
+        if santa.pk == unisha.pk:
+            return  # already the fixed pair; nothing clashes
+        Participant.objects.filter(pk=santa.pk).update(spun_at='2026-12-24T10:00Z')
+        respin = remake({unisha: peshal})
+        self.assertEqual(respin, [santa.name])
+        self.assertIsNone(Participant.objects.get(pk=santa.pk).spun_at)
+        self.check_valid()
+
+    def test_removed_person_spinners_get_a_new_spin(self):
+        satyam = self.p['Satyam Chaudhary']
+        santa = Participant.objects.get(gives_to=satyam)
+        Participant.objects.filter(pk=santa.pk).update(spun_at='2026-12-24T10:00Z')
+        Participant.objects.filter(pk=satyam.pk).update(active=False)
+        respin = remake({})
+        self.assertIn(santa.name, respin)
+        self.check_valid()
+
+    def test_many_runs_stay_valid(self):
+        unisha, peshal = self.p['Unisha Chaulagain'], self.p['Peshal Kumar Bastola']
+        for _ in range(50):
+            remake({unisha: peshal}, keep_spun=False)
+            self.assertEqual(self.check_valid()[unisha.pk], peshal.pk)
+
+    def test_bad_fixed_pairs(self):
+        u = self.p['Unisha Chaulagain']
+        with self.assertRaises(ValueError):
+            remake({u: u})
+
+    def test_through_the_host_form(self):
+        from django.contrib.auth.models import User
+        self.client.force_login(User.objects.create_superuser('h@example.com', 'h@example.com', 'pw'))
+        u, pe = self.p['Unisha Chaulagain'], self.p['Peshal Kumar Bastola']
+        r = self.client.post('/admin/game/participant/pairs/', {
+            'remake': '1', 'keep_spun': 'on', 'fixed_giver': u.pk, 'fixed_receiver': pe.pk}, follow=True)
+        self.assertContains(r, 'Pairs made again')
+        self.assertEqual(self.check_valid()[u.pk], pe.pk)

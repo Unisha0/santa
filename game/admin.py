@@ -3,7 +3,7 @@ from django.shortcuts import redirect
 from django.template.response import TemplateResponse
 from django.urls import path
 
-from .draw import draw, put_back, take_out
+from .draw import draw, put_back, remake, take_out
 from .models import Participant
 
 
@@ -34,6 +34,23 @@ class ParticipantAdmin(admin.ModelAdmin):
             else:
                 self.message_user(request, 'Names drawn.' if drew else 'The names were already drawn.')
             return redirect('admin:game_participant_pairs')
+        if request.method == 'POST' and 'remake' in request.POST:
+            playing_ids = Participant.objects.filter(active=True)
+            fixed = {}
+            g, r = request.POST.get('fixed_giver'), request.POST.get('fixed_receiver')
+            if g or r:
+                if not (g and r):
+                    self.message_user(request, 'Pick both people for the fixed pair, or neither.', messages.ERROR)
+                    return redirect('admin:game_participant_pairs')
+                fixed = {playing_ids.get(pk=g): playing_ids.get(pk=r)}
+            try:
+                respin = remake(fixed, keep_spun=request.POST.get('keep_spun') == 'on')
+            except (ValueError, Participant.DoesNotExist) as e:
+                self.message_user(request, str(e) or 'Someone in the fixed pair is not playing.', messages.ERROR)
+            else:
+                note = f" New spin for: {', '.join(respin)}." if respin else ' Nobody who spun lost their person.'
+                self.message_user(request, 'Pairs made again.' + note)
+            return redirect('admin:game_participant_pairs')
         playing = Participant.objects.filter(active=True).select_related('gives_to')
         context = {
             **self.admin_site.each_context(request),
@@ -44,6 +61,8 @@ class ParticipantAdmin(admin.ModelAdmin):
             'pairs': [p for p in playing if p.gives_to_id],
             'missing': [p for p in playing if not p.gives_to_id],
             'not_playing': Participant.objects.filter(active=False),
+            'everyone': list(playing.order_by('name')),
+            'spun_count': playing.filter(spun_at__isnull=False).count(),
         }
         return TemplateResponse(request, 'admin/game/participant/pairs.html', context)
 

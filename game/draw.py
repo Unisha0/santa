@@ -79,3 +79,60 @@ def put_back(person, rng=random):
         Participant.objects.filter(pk=person.pk).update(gives_to=old_target)
         Participant.objects.filter(pk=santa.pk).update(gives_to=person.pk, spun_at=None)
         return santa.spun_at is not None
+
+
+def remake(fixed=None, keep_spun=True, rng=random, tries=2000):
+    """Make the pairs again for everyone playing.
+
+    fixed: {giver: receiver} pairs the host wants. With keep_spun, people who already spun keep
+    their person, unless that clashes with a fixed pair or their person is no longer playing;
+    those people get a new spin. Everyone else gets a new random person, nobody gets themselves,
+    and two people are not paired with each other when it can be avoided.
+    Returns the names of people who had spun and now get a new spin.
+    """
+    fixed = {g.pk: r.pk for g, r in (fixed or {}).items()}
+    with transaction.atomic():
+        people = list(Participant.objects.select_for_update().filter(active=True))
+        ids = {p.pk for p in people}
+        if len(people) < 3:
+            raise ValueError('Secret Santa needs at least 3 people.')
+        for g, r in fixed.items():
+            if g not in ids or r not in ids:
+                raise ValueError('A fixed pair names someone who is not playing.')
+            if g == r:
+                raise ValueError('Nobody can give to themselves.')
+        if len(set(fixed.values())) != len(fixed):
+            raise ValueError('Two fixed pairs give to the same person.')
+
+        keep = dict(fixed)
+        if keep_spun:
+            for p in people:
+                if (p.spun_at and p.gives_to_id in ids and p.pk not in keep
+                        and p.gives_to_id not in keep.values()):
+                    keep[p.pk] = p.gives_to_id
+        givers = [p.pk for p in people if p.pk not in keep]
+        receivers = [pk for pk in ids if pk not in set(keep.values())]
+
+        best = None
+        for _ in range(tries):
+            rng.shuffle(receivers)
+            pairs = dict(zip(givers, receivers))
+            if any(g == r for g, r in pairs.items()):
+                continue
+            pairs.update(keep)
+            mutual = sum(pairs.get(r) == g for g, r in pairs.items())
+            if best is None or mutual < best[0]:
+                best = (mutual, pairs)
+            if mutual == 0:
+                break
+        if best is None:
+            raise ValueError('These fixed pairs leave no way to pair everyone. Change them and try again.')
+        pairs = best[1]
+
+        respin = [p for p in people if p.spun_at and pairs[p.pk] != p.gives_to_id]
+        Participant.objects.update(gives_to=None)
+        for p in people:
+            Participant.objects.filter(pk=p.pk).update(gives_to=pairs[p.pk])
+        Participant.objects.filter(pk__in=[p.pk for p in respin]).update(spun_at=None)
+        Participant.objects.filter(active=False).update(spun_at=None)
+        return [p.name for p in respin]

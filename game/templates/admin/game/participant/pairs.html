@@ -41,4 +41,21 @@
   <p><a href="{% url 'admin:game_participant_pairs' %}">Hide the pairs</a></p>
 {% endif %}
 {% if not_playing %}<p>Not playing: {{ not_playing|join:", " }}</p>{% endif %}
+
+{% if drawn %}
+<h2 style="margin-top:32px">Make pairs again</h2>
+<form method="post" style="max-width:640px">{% csrf_token %}
+  <p><label><input type="checkbox" name="keep_spun" checked>
+    Keep the person of everyone who already spun ({{ spun_count }} so far)</label></p>
+  <p>Fixed pair (optional):
+    <select name="fixed_giver"><option value="">— santa —</option>
+      {% for p in everyone %}<option value="{{ p.pk }}">{{ p.name }}</option>{% endfor %}</select>
+    gives to
+    <select name="fixed_receiver"><option value="">— person —</option>
+      {% for p in everyone %}<option value="{{ p.pk }}">{{ p.name }}</option>{% endfor %}</select>
+  </p>
+  <p class="help">Everyone else gets a new person. Anyone who spun and cannot keep their person gets one new spin.</p>
+  <input type="submit" name="remake" value="Make pairs again">
+</form>
+{% endif %}
 {% endblock %}

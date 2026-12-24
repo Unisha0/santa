@@ -107,6 +107,27 @@ class GameTests(TestCase):
         self.assertNotIn('Utsab Pathak', data['names'])
         self.assertIn(data['target'], data['names'])
 
+    def test_wish_shows_only_after_the_spin(self):
+        draw()
+        manoj = Participant.objects.get(name='Manoj Khati Chhetri')
+        Participant.objects.filter(pk=manoj.gives_to_id).update(
+            wish_1='Football <script>alert(1)</script>', avoid='Socks', message='Thanks!')
+        self.join('Manoj Khati Chhetri', 'manoj@example.com')
+        before = self.client.get(reverse('spin'))
+        self.assertNotContains(before, 'Football')
+        data = self.client.post(reverse('spin')).json()
+        self.assertIn('Football &lt;script&gt;', data['wish_html'])
+        self.assertNotIn('<script>alert', data['wish_html'])
+        self.assertIn('Socks', data['wish_html'])
+        after = self.client.get(reverse('spin'))
+        self.assertContains(after, 'Football &lt;script&gt;')
+        self.assertContains(after, 'Thanks!')
+
+    def test_no_wish_yet(self):
+        draw()
+        self.join('Ashri Dahal', 'ashri@example.com')
+        self.assertIn('has not shared a wish yet', self.client.post(reverse('spin')).json()['wish_html'])
+
     def test_spin_needs_a_name(self):
         self.assertRedirects(self.client.get(reverse('spin')), reverse('index'))
 

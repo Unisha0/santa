@@ -1,0 +1,14 @@
+<section class="wish">
+  <h2>{{ who.name }}'s wish list 🎄</h2>
+  {% if who.has_wish %}
+    {% if who.wishes %}
+      <ol>{% for w in who.wishes %}<li>{{ w }}</li>{% endfor %}</ol>
+    {% endif %}
+    {% if who.likes.strip %}<p><span>If you want to surprise them, they like</span>{{ who.likes }}</p>{% endif %}
+    {% if who.avoid.strip %}<p><span>Please avoid</span>{{ who.avoid }}</p>{% endif %}
+    {% if who.message.strip %}<blockquote><span>Their message to you</span>{{ who.message|linebreaksbr }}</blockquote>{% endif %}
+  {% else %}
+    <p class="empty">{{ who.name }} has not shared a wish yet. Check back later!</p>
+  {% endif %}
+  <p class="budget">Budget: NPR 800–1,000</p>
+</section>

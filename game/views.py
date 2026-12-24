@@ -1,6 +1,7 @@
 from django.db import transaction
 from django.http import JsonResponse
 from django.shortcuts import redirect, render
+from django.template.loader import render_to_string
 from django.utils import timezone
 
 from .draw import draw
@@ -74,11 +75,17 @@ def spin(request):
             return JsonResponse({'error': error}, status=409)
         # Only the first spin is recorded; a second one (two tabs, double click) gets the same answer.
         Participant.objects.filter(pk=person.pk, spun_at__isnull=True).update(spun_at=timezone.now())
-        return JsonResponse({'target': person.gives_to.name, 'names': still_open(person)})
+        return JsonResponse({
+            'target': person.gives_to.name,
+            'names': still_open(person),
+            # Rendered (and escaped) by the template, so the page can drop it straight in.
+            'wish_html': render_to_string('game/wish_card.html', {'who': person.gives_to}),
+        })
 
     return render(request, 'game/spin.html', {
         'person': person,
         'spun': person.spun_at is not None,
         'target': person.gives_to.name if person.spun_at and person.gives_to else None,
+        'receiver': person.gives_to if person.spun_at else None,
         'error': error,
     })

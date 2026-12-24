@@ -7,8 +7,8 @@ from .models import Participant
 @admin.register(Participant)
 class ParticipantAdmin(admin.ModelAdmin):
     # The host plays too, so who gives to whom is never shown here.
-    fields = ['name', 'email']
-    list_display = ['name', 'active', 'claimed', 'email', 'drawn', 'spun']
+    fields = ['name', 'email', 'wish_1', 'wish_2', 'wish_3', 'likes', 'avoid', 'message']
+    list_display = ['name', 'active', 'claimed', 'email', 'wish', 'drawn', 'spun']
     list_filter = ['active']
     search_fields = ['name', 'email']
     actions = ['take_out_for_now', 'put_back_in', 'clear_email', 'draw_again']
@@ -20,6 +20,10 @@ class ParticipantAdmin(admin.ModelAdmin):
     @admin.display(boolean=True, description='Has a person drawn')
     def drawn(self, obj):
         return obj.gives_to_id is not None
+
+    @admin.display(boolean=True, description='Has a wish')
+    def wish(self, obj):
+        return obj.has_wish
 
     @admin.display(boolean=True, description='Has spun')
     def spun(self, obj):

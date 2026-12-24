@@ -5,11 +5,13 @@
   <p class="notice">{{ error }}</p>
 {% elif spun %}
   <p class="result">You give a gift to<br><strong>{{ target }}</strong> 🎁</p>
+  {% include "game/wish_card.html" with who=receiver %}
   <p class="sub" style="margin-top:16px">You have used your one spin. Keep it a secret!</p>
 {% else %}
   <p class="sub">You get <strong>one spin</strong>. It shows who you give a gift to.</p>
   <div class="reel"><div class="strip" id="strip"></div></div>
   <p class="result" id="result" hidden>You give a gift to<br><strong id="target"></strong> 🎁</p>
+  <div id="wish"></div>
   <p class="error" id="spin-error" hidden></p>
   <button id="spin">Spin 🎰</button>
   {% csrf_token %}
@@ -28,6 +30,16 @@
   .strip div { height: 72px; line-height: 72px; font-size: 1.35rem; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 0 12px; }
   .result { font-size: 1.15rem; margin: 20px 0 0; }
   .result strong { font-size: 1.6rem; color: var(--red); }
+  .wish { text-align: left; margin: 22px 0 0; padding: 18px 18px 12px; background: white; border-radius: 14px; border: 2px dashed #e2b8a8; }
+  .wish h2 { margin: 0 0 10px; font-size: 1.15rem; color: var(--green); }
+  .wish ol { margin: 0 0 12px; padding-left: 22px; font-weight: 600; }
+  .wish li { margin: 4px 0; }
+  .wish p, .wish blockquote { margin: 0 0 12px; }
+  .wish span { display: block; font-size: .8rem; text-transform: uppercase; letter-spacing: .04em; color: #8a7764; margin-bottom: 2px; }
+  .wish blockquote { padding: 10px 12px; background: var(--cream); border-left: 4px solid var(--red); border-radius: 8px; font-style: italic; }
+  .wish blockquote span { font-style: normal; }
+  .wish .empty { color: #6b5a4a; }
+  .wish .budget { font-size: .85rem; color: #8a7764; }
 </style>
 <script>
 (() => {
@@ -70,6 +82,7 @@
     strip.addEventListener('transitionend', () => {
       document.getElementById('target').textContent = data.target;
       result.hidden = false;
+      document.getElementById('wish').innerHTML = data.wish_html;
     }, { once: true });
   });
 })();

@@ -1,0 +1,44 @@
+{% extends "admin/base_site.html" %}
+{% block breadcrumbs %}
+<div class="breadcrumbs">
+  <a href="{% url 'admin:index' %}">Home</a> &rsaquo;
+  <a href="{% url 'admin:game_participant_changelist' %}">Participants</a> &rsaquo; Who gives to whom
+</div>
+{% endblock %}
+{% block content %}
+<style>
+  .pairs td, .pairs th { padding: 10px 14px; font-size: 15px; }
+  .pairs .arrow { color: var(--body-quiet-color); }
+  .warn { padding: 12px 16px; border-radius: 6px; background: var(--message-warning-bg); margin: 0 0 16px; max-width: 640px; }
+</style>
+
+{% if not drawn %}
+  <p class="warn">The names are not drawn yet. They are drawn the first time someone spins, or now:</p>
+  <form method="post">{% csrf_token %}
+    <input type="submit" name="draw_now" value="Draw the names now" class="default">
+  </form>
+{% elif not show %}
+  <p class="warn">This shows every pair, <strong>including who gives a gift to you</strong>.
+    Make sure nobody else can see your screen.</p>
+  <form method="post">{% csrf_token %}
+    <input type="submit" name="show" value="Show the pairs" class="default">
+  </form>
+{% else %}
+  <table class="pairs">
+    <thead><tr><th>Santa</th><th></th><th>Gives a gift to</th><th>Santa has spun</th></tr></thead>
+    <tbody>
+      {% for p in pairs %}
+        <tr>
+          <td>{{ p.name }}</td><td class="arrow">→</td><td><strong>{{ p.gives_to.name }}</strong></td>
+          <td>{% if p.spun_at %}✅ {{ p.spun_at|date:"M j, H:i" }}{% else %}not yet{% endif %}</td>
+        </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% if missing %}
+    <p class="warn">Not in the draw yet: {{ missing|join:", " }}. Use "Draw names again for EVERYONE" on the list.</p>
+  {% endif %}
+  <p><a href="{% url 'admin:game_participant_pairs' %}">Hide the pairs</a></p>
+{% endif %}
+{% if not_playing %}<p>Not playing: {{ not_playing|join:", " }}</p>{% endif %}
+{% endblock %}

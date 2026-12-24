@@ -205,3 +205,36 @@ class TakeOutTests(TestCase):
         draw()
         self.assert_one_circle()
         self.assertEqual(Participant.objects.filter(gives_to__isnull=False).count(), 7)
+
+
+class PairsPageTests(TestCase):
+    url = '/admin/game/participant/pairs/'
+
+    def setUp(self):
+        from django.contrib.auth.models import User
+        self.host = User.objects.create_superuser('host@example.com', 'host@example.com', 'pw')
+
+    def test_needs_the_host(self):
+        self.assertEqual(self.client.get(self.url).status_code, 302)
+        self.assertEqual(self.client.post(self.url, {'show': '1'}).status_code, 302)
+
+    def test_draw_now_then_show_only_after_click(self):
+        self.client.force_login(self.host)
+        r = self.client.get(self.url)
+        self.assertContains(r, 'Draw the names now')
+        self.client.post(self.url, {'draw_now': '1'})
+        self.assertFalse(Participant.objects.filter(active=True, gives_to__isnull=True).exists())
+        hidden = self.client.get(self.url)
+        self.assertContains(hidden, 'Show the pairs')
+        self.assertNotContains(hidden, '<strong>Ashri Dahal</strong>')
+        shown = self.client.post(self.url, {'show': '1'})
+        for p in Participant.objects.filter(active=True):
+            self.assertContains(shown, f'<strong>{p.gives_to.name}</strong>')
+        # Drawing "now" again does not change anything.
+        before = dict(Participant.objects.values_list('pk', 'gives_to'))
+        self.client.post(self.url, {'draw_now': '1'})
+        self.assertEqual(dict(Participant.objects.values_list('pk', 'gives_to')), before)
+
+    def test_link_on_the_list(self):
+        self.client.force_login(self.host)
+        self.assertContains(self.client.get('/admin/game/participant/'), 'Show pairs')

@@ -1,4 +1,7 @@
 from django.contrib import admin, messages
+from django.shortcuts import redirect
+from django.template.response import TemplateResponse
+from django.urls import path
 
 from .draw import draw, put_back, take_out
 from .models import Participant
@@ -6,12 +9,43 @@ from .models import Participant
 
 @admin.register(Participant)
 class ParticipantAdmin(admin.ModelAdmin):
-    # The host plays too, so who gives to whom is never shown here.
+    # Who gives to whom is only on the separate "Show pairs" page, hidden until the host asks.
+    change_list_template = 'admin/game/participant/change_list.html'
     fields = ['name', 'email', 'wish_1', 'wish_2', 'wish_3', 'likes', 'avoid', 'message']
     list_display = ['name', 'active', 'claimed', 'email', 'wish', 'drawn', 'spun']
     list_filter = ['active']
     search_fields = ['name', 'email']
     actions = ['take_out_for_now', 'put_back_in', 'clear_email', 'draw_again']
+
+    def get_urls(self):
+        return [
+            path('pairs/', self.admin_site.admin_view(self.pairs_view), name='game_participant_pairs'),
+        ] + super().get_urls()
+
+    def pairs_view(self, request):
+        """Every pair, for the host to prepare. Shown only after clicking, so it is not seen by accident."""
+        if not request.user.is_superuser:
+            return redirect('admin:index')
+        if request.method == 'POST' and 'draw_now' in request.POST:
+            try:
+                drew = draw()
+            except ValueError as e:
+                self.message_user(request, str(e), messages.ERROR)
+            else:
+                self.message_user(request, 'Names drawn.' if drew else 'The names were already drawn.')
+            return redirect('admin:game_participant_pairs')
+        playing = Participant.objects.filter(active=True).select_related('gives_to')
+        context = {
+            **self.admin_site.each_context(request),
+            'title': 'Who gives to whom',
+            'opts': self.model._meta,
+            'show': request.method == 'POST' and 'show' in request.POST,
+            'drawn': playing.filter(gives_to__isnull=False).exists(),
+            'pairs': [p for p in playing if p.gives_to_id],
+            'missing': [p for p in playing if not p.gives_to_id],
+            'not_playing': Participant.objects.filter(active=False),
+        }
+        return TemplateResponse(request, 'admin/game/participant/pairs.html', context)
 
     @admin.display(boolean=True, description='Name claimed')
     def claimed(self, obj):

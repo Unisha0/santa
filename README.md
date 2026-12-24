@@ -3,7 +3,7 @@
 Everyone picks their name, types their email, and spins the reel. It stops on the person they give a gift to.
 
 - Nobody gets themselves. Everyone is in one shuffled circle, so nobody is paired back with the person who got them either.
-- Names are drawn once, the first time anyone spins. Nobody, the host included, is shown who got whom.
+- Names are drawn once, the first time anyone spins (or when the host draws them). Only the host can see who got whom, on a separate page, after clicking to show it.
 - The first email used with a name locks that name. Only that email can open it again, from any phone or browser.
 - One email can claim only one name, and each person gets one spin.
 - A browser stays on the person it picked. There is no way to switch person on the page.
@@ -27,6 +27,7 @@ The host signs in at http://localhost:8000/admin/ (the **I am the host** link on
 
 - add, rename or remove people,
 - **Clear email**, for someone who typed the wrong one, so they can claim their name again,
+- **Show pairs**, to see who gives to whom (and **Draw the names now**, to prepare before anyone spins),
 - **Draw names again for everyone**, after people are added or removed. Everyone gets a new person, including people who already spun.
 
 To make another host login: `.venv/bin/python manage.py createsuperuser`.

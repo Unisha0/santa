@@ -25,8 +25,11 @@ class GameTests(TestCase):
         return client.post(reverse('index'), {'name': p.pk, 'email': email})
 
     def test_seeded_names(self):
-        self.assertEqual(Participant.objects.count(), 11)
-        self.assertEqual(Participant.objects.filter(active=True).count(), 10)
+        self.assertEqual(sorted(Participant.objects.values_list('name', flat=True)), [
+            'Anamika Sharma', 'Ashri Dahal', 'Manoj Khati Chhetri', 'Peshal Kumar Bastola',
+            'Satyam Chaudhary', 'Saurav Kandel', 'Unisha Chaulagain', 'Utsab Pathak',
+        ])
+        self.assertEqual(Participant.objects.filter(active=True).count(), 8)
 
     def test_one_spin_then_only_the_result(self):
         r = self.join('Manoj Khati Chhetri', 'Manoj@Example.com')
@@ -129,9 +132,6 @@ class GameTests(TestCase):
 
 
 class TakeOutTests(TestCase):
-    def setUp(self):
-        Participant.objects.filter(name='Satyam Thakur').update(active=True)
-
     def assert_one_circle(self):
         people = {p.pk: p.gives_to_id for p in Participant.objects.filter(active=True)}
         self.assertTrue(people)
@@ -145,7 +145,7 @@ class TakeOutTests(TestCase):
 
     def test_take_out_only_changes_their_santa(self):
         draw()
-        out = Participant.objects.get(name='Satyam Thakur')
+        out = Participant.objects.get(name='Satyam Chaudhary')
         santa = Participant.objects.get(gives_to=out)
         before = dict(Participant.objects.values_list('pk', 'gives_to'))
         Participant.objects.filter(pk=santa.pk).update(spun_at='2026-12-24T10:00Z')
@@ -159,20 +159,20 @@ class TakeOutTests(TestCase):
 
     def test_taken_out_person_is_hidden_everywhere(self):
         draw()
-        out = Participant.objects.get(name='Satyam Thakur')
+        out = Participant.objects.get(name='Satyam Chaudhary')
         take_out(out)
-        self.assertNotContains(self.client.get(reverse('index')), 'Satyam Thakur')
+        self.assertNotContains(self.client.get(reverse('index')), 'Satyam Chaudhary')
         self.client.post(reverse('index'), {'name': out.pk, 'email': 's@example.com'})
         self.assertEqual(Participant.objects.get(pk=out.pk).email, '')
         p = Participant.objects.get(name='Ashri Dahal')
         self.client.post(reverse('index'), {'name': p.pk, 'email': 'a@example.com'})
         data = self.client.post(reverse('spin')).json()
-        self.assertNotIn('Satyam Thakur', data['names'])
-        self.assertNotEqual(data['target'], 'Satyam Thakur')
+        self.assertNotIn('Satyam Chaudhary', data['names'])
+        self.assertNotEqual(data['target'], 'Satyam Chaudhary')
 
     def test_put_back_joins_the_circle(self):
         draw()
-        out = Participant.objects.get(name='Satyam Thakur')
+        out = Participant.objects.get(name='Satyam Chaudhary')
         take_out(out)
         Participant.objects.filter(active=True).exclude(name='Ashri Dahal').update(spun_at='2026-12-24T10:00Z')
         self.assertFalse(put_back(out))  # slotted after the one santa who has not spun
@@ -180,7 +180,7 @@ class TakeOutTests(TestCase):
         self.assert_one_circle()
 
     def test_take_out_before_any_draw(self):
-        take_out(Participant.objects.get(name='Satyam Thakur'))
+        take_out(Participant.objects.get(name='Satyam Chaudhary'))
         draw()
         self.assert_one_circle()
-        self.assertEqual(Participant.objects.filter(gives_to__isnull=False).count(), 10)
+        self.assertEqual(Participant.objects.filter(gives_to__isnull=False).count(), 7)

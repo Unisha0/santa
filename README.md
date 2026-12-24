@@ -33,7 +33,7 @@ To make another host login: `.venv/bin/python manage.py createsuperuser`.
 
 ## Change the names from the command line
 
-The names are added by `game/migrations/0002_seed_names.py`. To change them after that, use the Django shell:
+The current group of 8 is set by `game/migrations/0007_final_eight.py`. To change them after that, use the Django shell:
 
 ```
 .venv/bin/python manage.py shell -c "from game.models import Participant as P; P.objects.create(name='New Person')"

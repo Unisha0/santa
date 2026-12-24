@@ -60,17 +60,16 @@ Vercel does not keep files between visits, so online the game uses a Postgres da
 3. In the project's **Storage** tab, add **Neon (Postgres)** on the free plan and connect it to the project. This sets `DATABASE_URL`.
 4. In **Settings → Environment Variables**, add `DJANGO_SECRET_KEY` with a long random value. Make one with:
    `.venv/bin/python -c "import secrets; print(secrets.token_urlsafe(50))"`
-5. Create the tables, the names and the host login in that database, from your computer. Copy `DATABASE_URL` from Vercel (**Settings → Environment Variables**, or the Neon page), then:
-   ```
-   export DATABASE_URL='postgres://...'
-   .venv/bin/python manage.py migrate
-   .venv/bin/python manage.py createsuperuser
-   unset DATABASE_URL
-   ```
+5. Add `DJANGO_HOST_USERNAME` and `DJANGO_HOST_PASSWORD` the same way: the host login to create.
 6. In **Deployments**, redeploy the latest one.
+
+The site sets up its own database when it starts: the tables, the names, and the host login (only
+if it does not exist yet, so a password changed on the host page is kept). This is needed because
+Vercel will not hand out the database's address, even to its own command-line tool. While
+something is missing, every page says what it is.
 
 The site works on its `.vercel.app` address. For your own domain, also set `DJANGO_ALLOWED_HOSTS` to `.vercel.app,yourdomain.com`.
 
-To run any command from this README against the online game (redraw, clear an email), set `DATABASE_URL` the same way first.
+Online, do redraws and email clearing on the host page (`/admin/`).
 
 `.venv/bin/python manage.py test game` checks the rules of the game.

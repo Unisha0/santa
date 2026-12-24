@@ -44,17 +44,50 @@ except Exception as e:  # noqa: BLE001 - shown on the page so the cause is visib
 
 _tables_ok = False
 
+# Any number, the same everywhere: only one copy of the site sets up the database at a time.
+MIGRATE_LOCK = 4242
+
+
+def prepare_database():
+    """Online, set up the database the first time each copy of the site starts.
+
+    Vercel will not hand out the database's address, so it cannot be set up from a computer:
+    the site does it itself. Runs the migrations (tables, names, Satyam out) and creates the
+    host login from DJANGO_HOST_USERNAME and DJANGO_HOST_PASSWORD if it does not exist yet.
+    """
+    from django.contrib.auth import get_user_model
+    from django.core.management import call_command
+    from django.db import connection
+
+    with connection.cursor() as c:
+        c.execute('SELECT pg_advisory_lock(%s)', [MIGRATE_LOCK])
+    try:
+        call_command('migrate', interactive=False, verbosity=0)
+        username = os.environ.get('DJANGO_HOST_USERNAME', '').strip()
+        password = os.environ.get('DJANGO_HOST_PASSWORD', '')
+        User = get_user_model()
+        if username and password and not User.objects.filter(username=username).exists():
+            # Only creates it; a password changed later on the host page is kept.
+            User.objects.create_superuser(username=username, email=username if '@' in username else '',
+                                          password=password)
+    finally:
+        with connection.cursor() as c:
+            c.execute('SELECT pg_advisory_unlock(%s)', [MIGRATE_LOCK])
+
 
 def tables_problem():
-    """None once the database has the game's tables; otherwise what to do."""
+    """None once the database is ready; otherwise what is wrong."""
     global _tables_ok
     if _tables_ok:
         return None
     from django.db import connection
     try:
+        if connection.vendor == 'postgresql':
+            prepare_database()
         names = connection.introspection.table_names()
     except Exception as e:  # noqa: BLE001
-        return f'Could not reach the database: {short(e)}'
+        print(f'Database setup failed: {e!r}', file=sys.stderr)
+        return f'Could not set up the database: {short(e)}'
     finally:
         connection.close()
     if 'game_participant' not in names:

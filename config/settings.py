@@ -96,7 +96,10 @@ WSGI_APPLICATION = 'config.wsgi.application'
 DATABASE_URL = os.environ.get('DATABASE_URL') or os.environ.get('POSTGRES_URL')
 if DATABASE_URL:
     import dj_database_url
-    DATABASES = {'default': dj_database_url.parse(DATABASE_URL, conn_max_age=0, ssl_require=True)}
+    # Encrypted unless the address itself says otherwise (only a local test database does).
+    DATABASES = {'default': dj_database_url.parse(
+        DATABASE_URL, conn_max_age=0, ssl_require='sslmode=' not in DATABASE_URL
+    )}
 else:
     if ON_VERCEL:
         SETUP_PROBLEMS.append('No database: connect Neon Postgres in the Storage tab so DATABASE_URL is set.')
